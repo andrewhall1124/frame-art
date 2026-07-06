@@ -3,6 +3,9 @@
 A small PWA for browsing open-access museum art (Art Institute of Chicago and
 The MET) and saving selected pieces to your photo library.
 
+Live: https://frame-art-production.up.railway.app — deployed on Railway,
+auto-deploys from `main`.
+
 ## How it works
 
 - `server.js` — zero-dependency Node server. Serves the frontend and provides
