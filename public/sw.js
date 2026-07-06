@@ -1,4 +1,4 @@
-const CACHE = 'frame-art-v1';
+const CACHE = 'frame-art-v2';
 const SHELL = [
   '/',
   '/app.js',

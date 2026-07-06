@@ -5,6 +5,8 @@ const saveBtn = document.getElementById('save-btn');
 const clearBtn = document.getElementById('clear-btn');
 const searchForm = document.getElementById('search-form');
 const searchInput = document.getElementById('search-input');
+const presetsEl = document.getElementById('presets');
+const loadMoreBtn = document.getElementById('load-more');
 
 const selected = new Map(); // "source:id" -> item
 // Blobs fetched during a save attempt, kept so a second tap can re-share
@@ -12,6 +14,63 @@ const selected = new Map(); // "source:id" -> item
 let preparedFiles = null;
 let preparedKey = '';
 let searchToken = 0;
+let feed = null;
+
+// Neither museum treats art periods as first-class searchable concepts (AIC's
+// style tag covers only a handful of works), so presets fan out curated
+// artist queries instead and merge the streams.
+const PRESETS = [
+  {
+    key: 'baroque',
+    label: 'Baroque',
+    terms: [
+      { q: 'caravaggio', artist: true },
+      { q: 'rembrandt', artist: true },
+      { q: 'peter paul rubens', artist: true },
+      { q: 'anthony van dyck', artist: true },
+      { q: 'velazquez', artist: true },
+      { q: 'johannes vermeer', artist: true },
+      { q: 'frans hals', artist: true },
+      { q: 'nicolas poussin', artist: true },
+      { q: 'murillo', artist: true },
+      { q: 'artemisia gentileschi', artist: true },
+      { q: 'jusepe de ribera', artist: true },
+      { q: 'claude lorrain', artist: true },
+      { q: 'guercino', artist: true },
+      { q: 'jan steen', artist: true },
+      { q: 'baroque' },
+    ],
+  },
+  {
+    key: 'renaissance',
+    label: 'Renaissance',
+    terms: [
+      { q: 'botticelli', artist: true },
+      { q: 'titian', artist: true },
+      { q: 'raphael', artist: true },
+      { q: 'albrecht durer', artist: true },
+      { q: 'giovanni bellini', artist: true },
+      { q: 'el greco', artist: true },
+      { q: 'hans holbein', artist: true },
+      { q: 'lucas cranach', artist: true },
+      { q: 'renaissance' },
+    ],
+  },
+  {
+    key: 'impressionism',
+    label: 'Impressionism',
+    terms: [
+      { q: 'claude monet', artist: true },
+      { q: 'pierre-auguste renoir', artist: true },
+      { q: 'edgar degas', artist: true },
+      { q: 'camille pissarro', artist: true },
+      { q: 'berthe morisot', artist: true },
+      { q: 'mary cassatt', artist: true },
+      { q: 'alfred sisley', artist: true },
+      { q: 'impressionism' },
+    ],
+  },
+];
 
 function setStatus(message) {
   statusEl.hidden = !message;
@@ -20,6 +79,23 @@ function setStatus(message) {
 
 function itemKey(item) {
   return `${item.source}:${item.id}`;
+}
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function interleave(...lists) {
+  const out = [];
+  const max = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < max; i++) {
+    for (const list of lists) if (list[i]) out.push(list[i]);
+  }
+  return out;
 }
 
 async function mapLimit(items, limit, fn) {
@@ -35,71 +111,151 @@ async function mapLimit(items, limit, fn) {
   return results;
 }
 
-// --- Museum APIs (called directly from the browser; both are CORS-enabled) ---
+// --- Museum feeds (APIs called directly from the browser; both CORS-enabled).
+// A feed yields batches of normalized items via next() until done.
 
 const AIC_FIELDS = 'id,title,artist_display,date_display,image_id,is_public_domain';
+const AIC_MAX_PAGES = 8;
 
-async function searchAic(q, limit = 24) {
-  const params = new URLSearchParams({
-    'query[term][is_public_domain]': 'true',
-    limit: String(limit),
-    fields: AIC_FIELDS,
-  });
-  if (q) params.set('q', q);
-  const res = await fetch(`https://api.artic.edu/api/v1/artworks/search?${params}`);
-  if (!res.ok) throw new Error(`AIC ${res.status}`);
-  const data = await res.json();
-  return (data.data || [])
-    .filter((a) => a.image_id && a.is_public_domain)
-    .map((a) => ({
-      source: 'aic',
-      id: String(a.id),
-      title: a.title || 'Untitled',
-      artist: a.artist_display || '',
-      thumb: `https://www.artic.edu/iiif/2/${a.image_id}/full/400,/0/default.jpg`,
-      // Candidate full-res URLs, best first; 843px wide is always available.
-      full: [
-        `https://www.artic.edu/iiif/2/${a.image_id}/full/1686,/0/default.jpg`,
-        `https://www.artic.edu/iiif/2/${a.image_id}/full/843,/0/default.jpg`,
-      ],
-    }));
+function mapAic(a) {
+  return {
+    source: 'aic',
+    id: String(a.id),
+    title: a.title || 'Untitled',
+    artist: a.artist_display || '',
+    thumb: `https://www.artic.edu/iiif/2/${a.image_id}/full/400,/0/default.jpg`,
+    // Candidate full-res URLs, best first; 843px wide is always available.
+    full: [
+      `https://www.artic.edu/iiif/2/${a.image_id}/full/1686,/0/default.jpg`,
+      `https://www.artic.edu/iiif/2/${a.image_id}/full/843,/0/default.jpg`,
+    ],
+  };
+}
+
+function createAicFeed(term, pageSize = 10) {
+  let page = 1;
+  let done = false;
+  return {
+    get done() {
+      return done;
+    },
+    async next() {
+      if (done) return [];
+      const params = new URLSearchParams({
+        'query[term][is_public_domain]': 'true',
+        limit: String(pageSize),
+        page: String(page),
+        fields: AIC_FIELDS,
+      });
+      if (term.q) params.set('q', term.q);
+      const res = await fetch(`https://api.artic.edu/api/v1/artworks/search?${params}`);
+      if (!res.ok) {
+        done = true;
+        throw new Error(`AIC ${res.status}`);
+      }
+      const data = (await res.json()).data || [];
+      page += 1;
+      if (data.length < pageSize || page > AIC_MAX_PAGES) done = true;
+      return data.filter((a) => a.image_id && a.is_public_domain).map(mapAic);
+    },
+  };
 }
 
 const MET_API = 'https://collectionapi.metmuseum.org/public/collection/v1';
+const MET_MAX_IDS = 120; // bound per-query object fan-out
 
-async function searchMet(q, limit = 24) {
-  if (!q) return [];
-  const res = await fetch(`${MET_API}/search?q=${encodeURIComponent(q)}&hasImages=true`);
-  if (!res.ok) throw new Error(`MET ${res.status}`);
-  const data = await res.json();
-  // Search only returns IDs; over-fetch objects because many lack a
-  // public-domain image.
-  const ids = (data.objectIDs || []).slice(0, limit * 2.5);
-  const objects = await mapLimit(ids, 6, (id) =>
-    fetch(`${MET_API}/objects/${id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null)
-  );
-  return objects
-    .filter((o) => o && o.isPublicDomain && o.primaryImage)
-    .slice(0, limit)
-    .map((o) => ({
-      source: 'met',
-      id: String(o.objectID),
-      title: o.title || 'Untitled',
-      artist: o.artistDisplayName || '',
-      thumb: o.primaryImageSmall || o.primaryImage,
-      full: [o.primaryImage],
-    }));
+function mapMet(o) {
+  return {
+    source: 'met',
+    id: String(o.objectID),
+    title: o.title || 'Untitled',
+    artist: o.artistDisplayName || '',
+    thumb: o.primaryImageSmall || o.primaryImage,
+    full: [o.primaryImage],
+  };
 }
 
-function interleave(a, b) {
-  const out = [];
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if (a[i]) out.push(a[i]);
-    if (b[i]) out.push(b[i]);
-  }
-  return out;
+function createMetFeed(term, batchSize = 10) {
+  let ids = null;
+  let pos = 0;
+  let done = !term.q; // MET has no useful browse-without-query mode
+  return {
+    get done() {
+      return done;
+    },
+    async next() {
+      if (done) return [];
+      if (!ids) {
+        // Note: the API's artistOrCulture flag returns 0 results for any
+        // query (verified 2026-07); plain q matches artist names well.
+        const params = new URLSearchParams({ q: term.q, hasImages: 'true' });
+        const res = await fetch(`${MET_API}/search?${params}`);
+        if (!res.ok) {
+          done = true;
+          throw new Error(`MET ${res.status}`);
+        }
+        ids = ((await res.json()).objectIDs || []).slice(0, MET_MAX_IDS);
+      }
+      // Search only returns IDs; page through them, keeping public-domain
+      // objects that actually have an image.
+      const out = [];
+      while (out.length < batchSize && pos < ids.length) {
+        const chunk = ids.slice(pos, pos + 25);
+        pos += chunk.length;
+        const objects = await mapLimit(chunk, 6, (id) =>
+          fetch(`${MET_API}/objects/${id}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        );
+        out.push(...objects.filter((o) => o && o.isPublicDomain && o.primaryImage).map(mapMet));
+      }
+      if (pos >= ids.length) done = true;
+      return out;
+    },
+  };
+}
+
+function createTermFeed(term) {
+  const sources = [createAicFeed(term), createMetFeed(term)];
+  return {
+    get done() {
+      return sources.every((s) => s.done);
+    },
+    async next() {
+      const batches = await Promise.all(
+        sources.map((s) => (s.done ? [] : s.next().catch(() => [])))
+      );
+      return interleave(...batches);
+    },
+  };
+}
+
+// Draws from a couple of term feeds at a time, replacing exhausted ones with
+// the next term, and dedupes since one artwork can match several terms.
+function createPresetFeed(preset) {
+  const terms = shuffle([...preset.terms]);
+  const pool = [];
+  const seen = new Set();
+  return {
+    get done() {
+      return terms.length === 0 && pool.length === 0;
+    },
+    async next() {
+      while (pool.length < 2 && terms.length) pool.push(createTermFeed(terms.shift()));
+      const batches = await Promise.all(pool.map((f) => f.next()));
+      for (let i = pool.length - 1; i >= 0; i--) {
+        if (pool[i].done) pool.splice(i, 1);
+      }
+      const items = [];
+      for (const item of interleave(...batches)) {
+        const key = itemKey(item);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(item);
+      }
+      return items;
+    },
+  };
 }
 
 // --- UI ---
@@ -111,31 +267,32 @@ function updateSaveBar() {
   saveBtn.disabled = false;
 }
 
-function renderResults(results) {
-  grid.replaceChildren();
-  for (const item of results) {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'card';
-    if (selected.has(itemKey(item))) card.classList.add('selected');
+function buildCard(item) {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'card';
+  if (selected.has(itemKey(item))) card.classList.add('selected');
 
-    const img = document.createElement('img');
-    img.src = item.thumb;
-    img.alt = item.title;
-    img.loading = 'lazy';
+  const img = document.createElement('img');
+  img.src = item.thumb;
+  img.alt = item.title;
+  img.loading = 'lazy';
 
-    const caption = document.createElement('span');
-    caption.className = 'caption';
-    caption.textContent = item.artist ? `${item.title} — ${item.artist}` : item.title;
+  const caption = document.createElement('span');
+  caption.className = 'caption';
+  caption.textContent = item.artist ? `${item.title} — ${item.artist}` : item.title;
 
-    const check = document.createElement('span');
-    check.className = 'check';
-    check.textContent = '✓';
+  const check = document.createElement('span');
+  check.className = 'check';
+  check.textContent = '✓';
 
-    card.append(img, check, caption);
-    card.addEventListener('click', () => toggleSelect(item, card));
-    grid.append(card);
-  }
+  card.append(img, check, caption);
+  card.addEventListener('click', () => toggleSelect(item, card));
+  return card;
+}
+
+function appendResults(items) {
+  for (const item of items) grid.append(buildCard(item));
 }
 
 function toggleSelect(item, card) {
@@ -151,22 +308,67 @@ function toggleSelect(item, card) {
   updateSaveBar();
 }
 
-async function search(q) {
-  const token = ++searchToken;
-  setStatus('Loading…');
-  grid.replaceChildren();
-  const [aic, met] = await Promise.all([
-    searchAic(q).catch((e) => (console.error(e), null)),
-    searchMet(q).catch((e) => (console.error(e), null)),
-  ]);
-  if (token !== searchToken) return; // a newer search superseded this one
-  if (aic === null && met === null) {
-    setStatus('Could not reach the museum APIs. Check your connection and try again.');
-    return;
+// Pull batches from the current feed until something rendered (a preset
+// round can come back empty when every hit was a duplicate).
+async function pullMore(token) {
+  let appended = 0;
+  let failed = false;
+  for (let round = 0; round < 3 && appended === 0 && !feed.done; round++) {
+    let items = [];
+    try {
+      items = await feed.next();
+    } catch (err) {
+      console.error(err);
+      failed = true;
+      break;
+    }
+    if (token !== searchToken) return 0;
+    appendResults(items);
+    appended += items.length;
   }
-  const results = interleave(aic || [], met || []);
-  setStatus(results.length ? '' : 'No public-domain artworks found. Try another search.');
-  renderResults(results);
+  if (token === searchToken) {
+    loadMoreBtn.hidden = feed.done;
+    if (grid.children.length === 0) {
+      setStatus(
+        failed
+          ? 'Could not reach the museum APIs. Check your connection and try again.'
+          : 'No public-domain artworks found. Try another search.'
+      );
+    }
+  }
+  return appended;
+}
+
+async function startFeed(newFeed) {
+  const token = ++searchToken;
+  feed = newFeed;
+  grid.replaceChildren();
+  loadMoreBtn.hidden = true;
+  setStatus('Loading…');
+  await pullMore(token);
+  if (token === searchToken && grid.children.length > 0) setStatus('');
+}
+
+function setActivePreset(key) {
+  presetsEl.querySelectorAll('.chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.key === key);
+  });
+}
+
+function renderPresets() {
+  for (const preset of PRESETS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.dataset.key = preset.key;
+    chip.textContent = preset.label;
+    chip.addEventListener('click', () => {
+      searchInput.value = '';
+      setActivePreset(preset.key);
+      startFeed(createPresetFeed(preset));
+    });
+    presetsEl.append(chip);
+  }
 }
 
 // --- Saving ---
@@ -246,11 +448,23 @@ async function saveSelected() {
   }
 }
 
+// --- Wiring ---
+
 searchForm.addEventListener('submit', (e) => {
   e.preventDefault();
   searchInput.blur();
-  search(searchInput.value.trim());
+  setActivePreset(null);
+  startFeed(createTermFeed({ q: searchInput.value.trim() }));
 });
+
+loadMoreBtn.addEventListener('click', async () => {
+  loadMoreBtn.disabled = true;
+  loadMoreBtn.textContent = 'Loading…';
+  await pullMore(searchToken);
+  loadMoreBtn.disabled = false;
+  loadMoreBtn.textContent = 'Load more';
+});
+
 saveBtn.addEventListener('click', saveSelected);
 clearBtn.addEventListener('click', () => {
   selected.clear();
@@ -263,4 +477,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js');
 }
 
-search('');
+renderPresets();
+// Default landing: the owner's main use case.
+setActivePreset('baroque');
+startFeed(createPresetFeed(PRESETS[0]));

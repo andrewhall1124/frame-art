@@ -37,8 +37,56 @@ h1 {
   color: inherit;
 }
 
+#presets {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+#presets::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #3a3a3a;
+  background: #1f1f1f;
+  color: #b8b2a8;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.chip.active {
+  background: #c9a45c;
+  border-color: #c9a45c;
+  color: #141414;
+  font-weight: 600;
+}
+
 main {
   padding: 16px;
+}
+
+#load-more {
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+  padding: 12px;
+  font-size: 15px;
+  border-radius: 12px;
+  border: 1px solid #3a3a3a;
+  background: #1f1f1f;
+  color: #eae6df;
+  cursor: pointer;
+}
+
+#load-more:disabled {
+  opacity: 0.6;
 }
 
 #status {
