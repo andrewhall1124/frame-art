@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Frame Art</title>
+  <meta name="theme-color" content="#141414" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Frame Art" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header>
+    <h1>Frame Art</h1>
+    <form id="search-form">
+      <input
+        id="search-input"
+        type="search"
+        placeholder="Search open-access art (e.g. van gogh, waves, still life)"
+        autocomplete="off"
+      />
+    </form>
+  </header>
+
+  <main>
+    <p id="status" hidden></p>
+    <div id="grid"></div>
+  </main>
+
+  <div id="save-bar" hidden>
+    <button id="clear-btn" type="button">Clear</button>
+    <button id="save-btn" type="button">Save to Photos</button>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

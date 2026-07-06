@@ -1,0 +1,13 @@
+{
+  "name": "frame-art",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PWA for browsing open-access museum art and saving selections to your photo library.",
+  "scripts": {
+    "start": "node server.js",
+    "gen-icons": "node scripts/gen-icons.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
