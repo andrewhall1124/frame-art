@@ -105,15 +105,11 @@ main {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 0;
   border: 2px solid transparent;
   border-radius: 12px;
   overflow: hidden;
   background: #1e1e1e;
-  color: inherit;
   cursor: pointer;
-  text-align: left;
-  font: inherit;
 }
 
 .card img {
@@ -136,17 +132,21 @@ main {
 
 .card .check {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 26px;
-  height: 26px;
+  top: 6px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  background: #c9a45c;
-  color: #141414;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: rgba(20, 20, 20, 0.55);
+  color: transparent;
   font-weight: 700;
-  display: none;
+  font-size: 15px;
+  display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
+  padding: 0;
 }
 
 .card.selected {
@@ -154,7 +154,81 @@ main {
 }
 
 .card.selected .check {
+  background: #c9a45c;
+  border-color: #c9a45c;
+  color: #141414;
+}
+
+#lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(10, 10, 10, 0.95);
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+}
+
+#lightbox[hidden] {
+  display: none;
+}
+
+#lb-close {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #eae6df;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+#lb-img {
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #1e1e1e;
+}
+
+#lb-caption {
+  text-align: center;
+  max-width: 640px;
+}
+
+#lb-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#lb-meta {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #a8a29a;
+  white-space: pre-line;
+}
+
+#lb-select {
+  padding: 12px 32px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 12px;
+  border: 1.5px solid #c9a45c;
+  background: transparent;
+  color: #c9a45c;
+  cursor: pointer;
+}
+
+#lb-select.on {
+  background: #c9a45c;
+  color: #141414;
 }
 
 #save-bar {

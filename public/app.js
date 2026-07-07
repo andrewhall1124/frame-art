@@ -7,6 +7,12 @@ const searchForm = document.getElementById('search-form');
 const searchInput = document.getElementById('search-input');
 const presetsEl = document.getElementById('presets');
 const loadMoreBtn = document.getElementById('load-more');
+const lightbox = document.getElementById('lightbox');
+const lbImg = document.getElementById('lb-img');
+const lbTitle = document.getElementById('lb-title');
+const lbMeta = document.getElementById('lb-meta');
+const lbSelect = document.getElementById('lb-select');
+const lbClose = document.getElementById('lb-close');
 
 const selected = new Map(); // "source:id" -> item
 // Blobs fetched during a save attempt, kept so a second tap can re-share
@@ -123,7 +129,9 @@ function mapAic(a) {
     id: String(a.id),
     title: a.title || 'Untitled',
     artist: a.artist_display || '',
+    date: a.date_display || '',
     thumb: `https://www.artic.edu/iiif/2/${a.image_id}/full/400,/0/default.jpg`,
+    view: `https://www.artic.edu/iiif/2/${a.image_id}/full/843,/0/default.jpg`,
     // Candidate full-res URLs, best first; 843px wide is always available.
     full: [
       `https://www.artic.edu/iiif/2/${a.image_id}/full/1686,/0/default.jpg`,
@@ -170,7 +178,9 @@ function mapMet(o) {
     id: String(o.objectID),
     title: o.title || 'Untitled',
     artist: o.artistDisplayName || '',
+    date: o.objectDate || '',
     thumb: o.primaryImageSmall || o.primaryImage,
+    view: o.primaryImage,
     full: [o.primaryImage],
   };
 }
@@ -268,8 +278,7 @@ function updateSaveBar() {
 }
 
 function buildCard(item) {
-  const card = document.createElement('button');
-  card.type = 'button';
+  const card = document.createElement('div');
   card.className = 'card';
   if (selected.has(itemKey(item))) card.classList.add('selected');
 
@@ -282,13 +291,58 @@ function buildCard(item) {
   caption.className = 'caption';
   caption.textContent = item.artist ? `${item.title} — ${item.artist}` : item.title;
 
-  const check = document.createElement('span');
+  const check = document.createElement('button');
+  check.type = 'button';
   check.className = 'check';
+  check.setAttribute('aria-label', 'Select artwork');
   check.textContent = '✓';
+  check.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSelect(item, card);
+  });
 
   card.append(img, check, caption);
-  card.addEventListener('click', () => toggleSelect(item, card));
+  card.addEventListener('click', () => openLightbox(item, card));
   return card;
+}
+
+// --- Lightbox ---
+
+let lbItem = null;
+let lbCard = null;
+
+function updateLbSelect() {
+  if (!lbItem) return;
+  const isSelected = selected.has(itemKey(lbItem));
+  lbSelect.textContent = isSelected ? '✓ Selected' : 'Select';
+  lbSelect.classList.toggle('on', isSelected);
+}
+
+function openLightbox(item, card) {
+  lbItem = item;
+  lbCard = card;
+  // Show the (already cached) thumb instantly, swap in the sharper render
+  // once it has loaded.
+  lbImg.src = item.thumb;
+  if (item.view && item.view !== item.thumb) {
+    const hi = new Image();
+    hi.onload = () => {
+      if (lbItem === item) lbImg.src = item.view;
+    };
+    hi.src = item.view;
+  }
+  lbImg.alt = item.title;
+  lbTitle.textContent = item.title;
+  lbMeta.textContent = [item.artist, item.date].filter(Boolean).join(' · ');
+  updateLbSelect();
+  lightbox.hidden = false;
+}
+
+function closeLightbox() {
+  lightbox.hidden = true;
+  lbItem = null;
+  lbCard = null;
+  lbImg.src = '';
 }
 
 function appendResults(items) {
@@ -463,6 +517,19 @@ loadMoreBtn.addEventListener('click', async () => {
   await pullMore(searchToken);
   loadMoreBtn.disabled = false;
   loadMoreBtn.textContent = 'Load more';
+});
+
+lbSelect.addEventListener('click', () => {
+  if (!lbItem) return;
+  toggleSelect(lbItem, lbCard);
+  updateLbSelect();
+});
+lbClose.addEventListener('click', closeLightbox);
+lightbox.addEventListener('click', (e) => {
+  if (e.target === lightbox) closeLightbox();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !lightbox.hidden) closeLightbox();
 });
 
 saveBtn.addEventListener('click', saveSelected);
